@@ -1,0 +1,50 @@
+name: Safari Userscripts
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - safari/userscripts
+
+permissions:
+  contents: write
+
+concurrency:
+  group: safari-userscripts
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: safari/userscripts
+          fetch-depth: 50
+          filter: blob:none
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Build and publish one commit on upstream master
+        run: |
+          branch=refs/heads/safari/userscripts
+          previous=$(git rev-parse HEAD)
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git remote add upstream https://github.com/the1812/Bilibili-Evolved.git
+          git config remote.upstream.promisor true
+          git fetch --no-tags --filter=blob:none upstream master
+          upstream=$(git rev-parse FETCH_HEAD)
+          source="$RUNNER_TEMP/bilibili-evolved.user.js"
+          git show "$upstream:dist/bilibili-evolved.user.js" > "$source"
+          node safari/build.mjs "$source"
+          git add dist
+          tree=$(git write-tree)
+          if [ "$(git show -s --format='%T %P' "$previous")" = "$tree $upstream" ]; then
+            echo 'Already up to date'
+            exit 0
+          fi
+          commit=$(git commit-tree "$tree" -p "$upstream" -m 'feat(safari): publish Bilibili Evolved for Userscripts')
+          git push --force-with-lease="$branch:$previous" origin "$commit:$branch"
